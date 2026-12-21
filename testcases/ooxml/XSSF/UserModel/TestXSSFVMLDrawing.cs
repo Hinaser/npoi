@@ -229,5 +229,86 @@ namespace TestCases.XSSF.UserModel
 
             ClassicAssert.AreEqual(16, count);
         }
+
+        // A check box as Excel saves it: no fill, no frame, flat. CT_Shape does not model all of this,
+        // so writing it from the model made Excel draw a white, framed box over the cells.
+        private const string CheckBoxVml =
+            "<xml xmlns:v=\"urn:schemas-microsoft-com:vml\" xmlns:o=\"urn:schemas-microsoft-com:office:office\" xmlns:x=\"urn:schemas-microsoft-com:office:excel\">"
+            + "<o:shapelayout v:ext=\"edit\"><o:idmap v:ext=\"edit\" data=\"1\"/></o:shapelayout>"
+            + "<v:shapetype id=\"_x0000_t201\" coordsize=\"21600,21600\" o:spt=\"201\" path=\"m,l,21600r21600,l21600,xe\">"
+            + "<v:stroke joinstyle=\"miter\"/><v:path shadowok=\"f\" o:extrusionok=\"f\" strokeok=\"f\" fillok=\"f\" o:connecttype=\"rect\"/>"
+            + "<o:lock v:ext=\"edit\" shapetype=\"t\"/></v:shapetype>"
+            + "<v:shape id=\"_x0000_s1043\" type=\"#_x0000_t201\" style=\"position:absolute;margin-left:33pt;margin-top:474pt;width:66.75pt;height:26.25pt;z-index:1\""
+            + " filled=\"f\" fillcolor=\"window [65]\" stroked=\"f\" strokecolor=\"windowText [64]\" o:insetmode=\"auto\">"
+            + "<v:path shadowok=\"t\" strokeok=\"t\" fillok=\"t\"/><o:lock v:ext=\"edit\" rotation=\"t\"/>"
+            + "<v:textbox style=\"mso-direction-alt:auto\" o:singleclick=\"f\"><div style=\"text-align:left\"><font face=\"Meiryo UI\" size=\"180\" color=\"#000000\">No change</font></div></v:textbox>"
+            + "<x:ClientData ObjectType=\"Checkbox\"><x:SizeWithCells/><x:Anchor>2, 8, 47, 14, 7, 7, 51, 2</x:Anchor>"
+            + "<x:AutoFill>False</x:AutoFill><x:AutoLine>False</x:AutoLine><x:TextVAlign>Center</x:TextVAlign><x:NoThreeD/></x:ClientData>"
+            + "</v:shape></xml>";
+
+        private static string ShapeElement(string vml, string id)
+        {
+            int start = vml.IndexOf("<v:shape id=\"" + id + "\"", StringComparison.Ordinal);
+            ClassicAssert.GreaterOrEqual(start, 0, id + " is missing");
+            int end = vml.IndexOf("</v:shape>", start, StringComparison.Ordinal);
+            return vml.Substring(start, end - start);
+        }
+
+        [Test]
+        public void TestFormControlKeepsItsLook()
+        {
+            XSSFVMLDrawing vml = new XSSFVMLDrawing();
+            vml.Read(new MemoryStream(System.Text.Encoding.UTF8.GetBytes(CheckBoxVml)));
+
+            MemoryStream out1 = new MemoryStream();
+            vml.Write(out1);
+            string written = System.Text.Encoding.UTF8.GetString(out1.ToArray());
+
+            string checkBox = ShapeElement(written, "_x0000_s1043");
+            StringAssert.Contains("filled=\"f\"", checkBox);
+            StringAssert.Contains("stroked=\"f\"", checkBox);
+            StringAssert.Contains("strokecolor=\"windowText [64]\"", checkBox);
+            StringAssert.Contains("<x:SizeWithCells", checkBox);
+            StringAssert.Contains("<x:TextVAlign>Center</x:TextVAlign>", checkBox);
+            StringAssert.Contains("<x:NoThreeD", checkBox);
+            StringAssert.Contains("2, 8, 47, 14, 7, 7, 51, 2", checkBox);
+            StringAssert.DoesNotContain("xmlns:v=", checkBox);
+
+            // The shape type keeps the id its shapes point at, and its type number
+            StringAssert.Contains("id=\"_x0000_t201\"", written);
+            StringAssert.Contains("o:spt=\"201\"", written);
+
+            // What was written reads again
+            XSSFVMLDrawing vml2 = new XSSFVMLDrawing();
+            vml2.Read(new MemoryStream(out1.ToArray()));
+            CT_Shapetype type = null;
+            CT_Shape shape = null;
+            foreach (object o in vml2.GetItems())
+            {
+                if (o is CT_Shapetype t) type = t;
+                if (o is CT_Shape s) shape = s;
+            }
+            ClassicAssert.AreEqual("_x0000_t201", type.id);
+            ClassicAssert.AreEqual(201.0f, type.spt, 0);
+            ClassicAssert.AreEqual("_x0000_s1043", shape.id);
+            ClassicAssert.AreEqual(ST_ObjectType.Checkbox, shape.GetClientDataArray(0).ObjectType);
+        }
+
+        [Test]
+        public void TestCommentShapeIsStillWrittenFromTheModel()
+        {
+            // Comments are changed through CT_Shape, so they must not be written back as read
+            XSSFVMLDrawing vml = new XSSFVMLDrawing();
+            vml.Read(POIDataSamples.GetSpreadSheetInstance().OpenResourceAsStream("vmlDrawing1.vml"));
+            CT_Shape comment = vml.FindCommentShape(0, 0);
+            comment.GetClientDataArray(0).SetRowArray(0, 5);
+
+            MemoryStream out1 = new MemoryStream();
+            vml.Write(out1);
+            XSSFVMLDrawing vml2 = new XSSFVMLDrawing();
+            vml2.Read(new MemoryStream(out1.ToArray()));
+            ClassicAssert.IsNull(vml2.FindCommentShape(0, 0));
+            ClassicAssert.IsNotNull(vml2.FindCommentShape(5, 0));
+        }
     }
 }

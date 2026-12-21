@@ -177,6 +177,18 @@ namespace NPOI.XSSF.UserModel
             return _items;
         }
 
+        // The root element declares these namespaces, so drop the copies that OuterXml repeats on each item.
+        private static string StripNamespaces(string xml)
+        {
+            return xml.Replace(" xmlns:v=\"urn:schemas-microsoft-com:vml\"", "").Replace(" xmlns:x=\"urn:schemas-microsoft-com:office:excel\"", "").Replace(" xmlns:o=\"urn:schemas-microsoft-com:office:office\"", "").Replace("&#xD;&#xA;", "");
+        }
+
+        private static bool IsCommentShape(CT_Shape shape)
+        {
+            return shape.sizeOfClientDataArray() > 0
+                && shape.GetClientDataArray(0).ObjectType == ST_ObjectType.Note;
+        }
+
         internal void Write(Stream out1)
         {
             using (StreamWriter sw = new StreamWriter(out1))
@@ -195,7 +207,7 @@ namespace NPOI.XSSF.UserModel
                     object xc = _items[i];
                     if (xc is XmlNode node)
                     {
-                        sw.Write(node.OuterXml.Replace(" xmlns:v=\"urn:schemas-microsoft-com:vml\"", "").Replace(" xmlns:x=\"urn:schemas-microsoft-com:office:excel\"", "").Replace(" xmlns:o=\"urn:schemas-microsoft-com:office:office\"", "").Replace("&#xD;&#xA;", ""));
+                        sw.Write(StripNamespaces(node.OuterXml));
                     }
                     else if (xc is CT_Shapetype shapetype)
                     {
@@ -207,11 +219,20 @@ namespace NPOI.XSSF.UserModel
                     }
                     else if (xc is CT_Shape shape)
                     {
-                        shape.Write(sw, "shape");
+                        // Only comment shapes (ObjectType Note) are changed through this class. Write the
+                        // others, such as form control check boxes and drop-downs, back as they were read
+                        // (ToString gives the XML read from the file): CT_Shape.Write drops attributes and
+                        // children it does not model (filled, stroked, x:NoThreeD, x:TextVAlign, ...), and
+                        // without them Excel draws each control as a filled, framed box over the cells.
+                        string readXml = IsCommentShape(shape) ? null : shape.ToString();
+                        if (!string.IsNullOrEmpty(readXml) && readXml[0] == '<')
+                            sw.Write(StripNamespaces(readXml));
+                        else
+                            shape.Write(sw, "shape");
                     }
                     else
                     {
-                        sw.Write(xc.ToString().Replace(" xmlns:v=\"urn:schemas-microsoft-com:vml\"", "").Replace(" xmlns:x=\"urn:schemas-microsoft-com:office:excel\"", "").Replace(" xmlns:o=\"urn:schemas-microsoft-com:office:office\"", "").Replace("&#xD;&#xA;", ""));
+                        sw.Write(StripNamespaces(xc.ToString()));
                     }
                 }
                 sw.Write("</xml>");
