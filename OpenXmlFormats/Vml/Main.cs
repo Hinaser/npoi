@@ -3771,8 +3771,11 @@ namespace NPOI.OpenXmlFormats.Vml
             if (node.Attributes["o:preferrelative"] != null)
                 ctObj.preferrelative = NPOI.OpenXmlFormats.Util.XmlHelper.ReadTrueFalse2(node.Attributes["o:preferrelative"]);
             ctObj.coordsize = XmlHelper.ReadString(node.Attributes["coordsize"]);
+            // id is what shapes point at (type="#_x0000_t201") and o:spt is the shape type number.
+            // Reading o:spt into id wrote the shape type back as id="201", so its shapes lost their type.
+            ctObj.id = XmlHelper.ReadString(node.Attributes["id"]);
             if (node.Attributes["o:spt"] != null)
-                ctObj.id = XmlHelper.ReadString(node.Attributes["o:spt"]);
+                ctObj.spt = (float)XmlHelper.ReadDouble(node.Attributes["o:spt"]);
             ctObj.adj = XmlHelper.ReadString(node.Attributes["adj"]);
             ctObj.path2 = XmlHelper.ReadString(node.Attributes["path"]);
             ctObj.formulas = new List<CT_Formulas>();
